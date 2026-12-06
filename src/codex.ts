@@ -3,12 +3,29 @@ import { ORIGINATOR, accessToken } from "./auth.ts";
 const BASE_URL = "https://chatgpt.com/backend-api";
 const AUTH_CLAIM = "https://api.openai.com/auth";
 
+/** Answers web searches and drives image sessions. */
+export const DEFAULT_MODEL = "gpt-6.2-sol";
+
 export function accountId(token: string): string | undefined {
   try {
     const payload = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
     const id = payload?.[AUTH_CLAIM]?.chatgpt_account_id;
     return typeof id === "string" && id ? id : undefined;
   } catch { return undefined; }
+}
+
+/** The provider's own sentence from an error body, with the reset time of a usage limit. */
+export function errorText(body: string): string {
+  try {
+    const json = JSON.parse(body) as { detail?: unknown; error?: { message?: unknown; resets_at?: unknown } } | null;
+    const message = json?.error?.message ?? json?.detail;
+    if (typeof message === "string" && message) {
+      const resets = json?.error?.resets_at;
+      return typeof resets === "number"
+        ? `${message.replace(/\.?$/u, ".")} Resets ${new Date(resets * 1000).toLocaleString()}.` : message;
+    }
+  } catch { /* not JSON */ }
+  return body.replace(/\s+/gu, " ").slice(0, 300);
 }
 
 /** One request to the Codex backend. Throws a one-line message prefixed with `label`. */
@@ -43,7 +60,7 @@ export async function post(label: string, path: string, body: unknown, timeoutSe
   }
   if (response.status === 401) throw new Error(`${label} failed: the login was rejected. Run \`oai login\`.`);
   if (!response.ok) {
-    throw new Error(`${label} failed (${response.status}): ${text.replace(/\s+/gu, " ").slice(0, 300)}`);
+    throw new Error(`${label} failed (${response.status}): ${errorText(text)}`);
   }
   return text;
 }
@@ -55,14 +72,16 @@ export async function post(label: string, path: string, body: unknown, timeoutSe
  * arrival order is not output order, and the Codex backend can end with an
  * empty snapshot that must not erase what already arrived.
  */
-export function finalOutput(stream: string): { output: unknown[]; types: Set<string> } {
+export function finalOutput(stream: string): { output: unknown[]; types: Set<string>; error?: string } {
   const items = new Map<number, unknown>();
   const types = new Set<string>();
+  let error: string | undefined;
   for (const line of stream.split("\n")) {
     if (!line.startsWith("data:")) continue;
     const data = line.slice(5).trim();
     if (!data || data === "[DONE]") continue;
-    let event: { type?: unknown; output_index?: unknown; item?: unknown; response?: { output?: unknown } };
+    let event: { type?: unknown; output_index?: unknown; item?: unknown;
+      response?: { output?: unknown; error?: { message?: unknown } } };
     try { event = JSON.parse(data); } catch { continue; }
     if (typeof event !== "object" || event === null) continue;
     if (typeof event.type === "string") types.add(event.type);
@@ -70,6 +89,9 @@ export function finalOutput(stream: string): { output: unknown[]; types: Set<str
       if (typeof event.output_index === "number" && typeof event.item === "object" && event.item !== null) {
         items.set(event.output_index, event.item);
       }
+    } else if (event.type === "response.failed") {
+      const message = event.response?.error?.message;
+      error = typeof message === "string" && message ? message : "the response failed.";
     } else if (event.type === "response.completed" || event.type === "response.incomplete") {
       const output = event.response?.output;
       if (Array.isArray(output)) {
@@ -79,7 +101,7 @@ export function finalOutput(stream: string): { output: unknown[]; types: Set<str
       }
     }
   }
-  return { output: [...items].sort(([a], [b]) => a - b).map(([, item]) => item), types };
+  return { output: [...items].sort(([a], [b]) => a - b).map(([, item]) => item), types, error };
 }
 
 /** Store bytes in the account's file store and return the id a later request can cite instead of the data. */

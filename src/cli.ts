@@ -3,9 +3,10 @@ import { text as readAll } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import manifest from "../package.json" with { type: "json" };
 import { login, logout } from "./auth.ts";
+import { DEFAULT_MODEL } from "./codex.ts";
 import { IMAGE_HELP, generateImage } from "./image.ts";
 import { sessionImage } from "./session.ts";
-import { DEFAULT_WEB_MODEL, render, searchWeb } from "./web.ts";
+import { render, searchWeb } from "./web.ts";
 
 const BANNER = `
  ██████╗  █████╗ ██╗
@@ -19,7 +20,9 @@ const BANNER = `
 const USAGE = `oai <command> [options]
 
   web <query>       one web search, answered with its sources
-      --model M     search model (default ${DEFAULT_WEB_MODEL})
+      --domain D    search only this site, such as bun.sh; repeat for several
+      --effort E    low, medium or high: how long the model searches and reasons
+      --model M     search model (default ${DEFAULT_MODEL})
       --json        print {answer, sources} as JSON
       --timeout S   total request limit in seconds (default 300)
 
@@ -48,6 +51,8 @@ async function main(): Promise<void> {
       version: { type: "boolean", short: "v" },
       json: { type: "boolean" },
       model: { type: "string", short: "m" },
+      domain: { type: "string", short: "d", multiple: true, default: [] },
+      effort: { type: "string", short: "e" },
       timeout: { type: "string", short: "t", default: "300" },
       out: { type: "string", short: "o" },
       from: { type: "string", short: "f", multiple: true, default: [] },
@@ -72,8 +77,9 @@ async function main(): Promise<void> {
   const text = (words.length || process.stdin.isTTY ? words.join(" ") : await readAll(process.stdin)).trim();
   if (!text) throw new Error(`${command} needs a ${command === "web" ? "query" : "prompt"}.`);
 
+  const model = values.model ?? DEFAULT_MODEL;
   if (command === "web") {
-    const found = await searchWeb(text, values.model ?? DEFAULT_WEB_MODEL, timeoutSeconds);
+    const found = await searchWeb(text, { model, domains: values.domain, effort: values.effort, timeoutSeconds });
     console.log(values.json ? JSON.stringify({ answer: found.answer, sources: found.sources }) : render(found));
     return;
   }
@@ -86,7 +92,7 @@ async function main(): Promise<void> {
     timeoutSeconds,
   };
   console.log(values.session === undefined ? await generateImage(request)
-    : await sessionImage(values.session, values.model ?? DEFAULT_WEB_MODEL, request));
+    : await sessionImage(values.session, model, request));
 }
 
 try {

@@ -10,13 +10,14 @@
 # oai-cli
 
 OpenAI web search and image generation from the terminal, on a ChatGPT
-subscription login. One 20 kB file with no dependencies; needs Node 22 or newer.
+subscription login. One file under 30 kB with no dependencies; needs Node 22 or newer.
 
 ```sh
 npm install -g @k3scat/oai-cli
 oai login           # browser sign-in, once
 
 oai web 'What changed in the latest stable Bun release?'
+oai web --domain bun.sh --effort low 'How do I mock a module in bun test?'
 oai image 'A coastal town at dusk, wide landscape, no text.' --out coast.png
 oai image 'Image 1: edit target. Image 2: style reference. Recolor Image 1 like Image 2.' \
   --from draft.png --from style.jpg --out revised.png
@@ -44,9 +45,12 @@ uses the same port, so finish one login at a time.
 
 ## Behavior
 
-- **web** asks `gpt-6.1-sol` with the hosted `web_search` tool and prints the
+- **web** asks `gpt-6.2-sol` with the hosted `web_search` tool and prints the
   answer, then up to eight source URLs: cited ones first, then pages consulted.
-  `--json` prints `{answer, sources}`.
+  `--json` prints `{answer, sources}`. `--domain` limits the search to a site
+  and repeats for several; give a bare host such as `bun.sh`. `--effort` sets
+  how long the model searches and reasons: `low` is the fastest and cheapest,
+  `high` searches further.
 - **image** writes one PNG and reports its real dimensions. It never
   overwrites, and checks the path before spending a generation. The endpoint
   ignores `size`, `quality` and other model names, so ask for the aspect ratio
@@ -54,7 +58,7 @@ uses the same port, so finish one login at a time.
   images; refer to them as Image 1, Image 2, ... in flag order. `--transparent`
   asks for a transparent background.
 - **image --session NAME** runs the request as one turn of a conversation with
-  `gpt-6.1-sol`, which draws through the hosted image tool and sees every earlier
+  `gpt-6.2-sol`, which draws through the hosted image tool and sees every earlier
   image of that session. One call can return several images (`out-1.png`,
   `out-2.png`, ...). The model rewrites the prompt before drawing, so say what
   must stay the same. The transcript is a small file in

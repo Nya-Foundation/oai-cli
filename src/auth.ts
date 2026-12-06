@@ -36,6 +36,7 @@ async function requestToken(params: Record<string, string>): Promise<Credential>
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT_ID, ...params }),
+    signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) {
     throw new Error(`token request failed (${response.status}): ${(await response.text()).slice(0, 300)}`);
