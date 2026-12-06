@@ -79,24 +79,34 @@ bun run check             # typecheck, tests, build, smoke check
 
 ## Releases
 
-Work lands on `dev`; `main` is what users install. Every push to either branch
-runs [check.yml](.github/workflows/check.yml), and a green run hands over to
-semantic-release, which picks the version from the commits, tags it, publishes
-to npm and writes the GitHub release. Nothing is committed back: tags and npm
-are the release record.
+Merging never publishes anything. Changes collect on `main` until a maintainer
+runs the [Release](.github/workflows/release.yml) workflow, from the Actions
+tab or with:
 
-| Branch | Version | npm dist-tag |
-| --- | --- | --- |
-| `main` | `1.2.0` | `latest` |
-| `dev` | `1.2.0-dev.1` | `dev` |
+```sh
+gh workflow run release.yml --ref main                   # release
+gh workflow run release.yml --ref main -f dry-run=true   # only report the version and notes
+```
 
-Use Conventional Commits: `fix:` is a patch, `feat:` a minor, a
-`BREAKING CHANGE:` footer a major; `docs:`, `test:` and `chore:` release nothing.
-Bring `dev` into `main` with a fast-forward or a merge commit, not a squash, so
-the prerelease tags stay in `main`'s history.
+One run releases everything since the previous tag. It runs the checks, then
+semantic-release picks the version from the commits, tags it, publishes to npm
+and writes the GitHub release. When no commit calls for a version, the run says
+so and ends; a run from another branch is skipped. Nothing is committed back:
+tags and npm are the release record.
+
+| Commit | Release |
+| --- | --- |
+| `fix: ...`, `perf: ...` | Patch |
+| `feat: ...` | Minor |
+| `BREAKING CHANGE: ...` footer | Major |
+| `docs`, `chore`, `refactor`, `test`, `ci` | None on their own |
+
+Use Conventional Commits. For a squash-merged pull request the title is the
+commit that counts.
 
 Publishing uses npm trusted publishing through the GitHub environment `npm`, so
-the repository holds no npm token.
+the repository holds no npm token. The trusted publisher on npmjs.com must name
+the workflow file `release.yml`.
 
 ## License
 
