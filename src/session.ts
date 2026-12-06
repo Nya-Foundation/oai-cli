@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { post, upload } from "./codex.ts";
+import { finalOutput, post, upload } from "./codex.ts";
 import { checkRequest, collectImages, readReference, savePng, type ImageRequest } from "./image.ts";
 
 const DIRECTORY = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "oai-cli", "sessions");
@@ -57,7 +57,10 @@ export async function sessionImage(name: string, model: string, request: ImageRe
   }, request.timeoutSeconds, "text/event-stream");
   const images = collectImages(stream);
   const text = reply(stream);
-  if (!images.length) throw new Error(`image failed: the model made no image.${text ? ` It said: ${text}` : ""}`);
+  if (!images.length) {
+    const why = finalOutput(stream).error ?? (text && `It said: ${text}`);
+    throw new Error(`image failed: the model made no image.${why ? ` ${why}` : ""}`);
+  }
 
   const paths = outputPaths(request.out, images.length);
   const lines: string[] = [];

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { accountId, finalOutput } from "../src/codex.ts";
+import { accountId, errorText, finalOutput } from "../src/codex.ts";
 import { collectImages } from "../src/image.ts";
 import { outputPaths } from "../src/session.ts";
-import { collect, render } from "../src/web.ts";
+import { body, collect, render } from "../src/web.ts";
 
 const sse = (...events: unknown[]) => events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("");
 const done = (index: number, item: unknown) => ({ type: "response.output_item.done", output_index: index, item });
@@ -29,19 +29,44 @@ test("a terminal snapshot fills items that never had a done event", () => {
 test("web lists cited URLs before consulted ones, without duplicates", () => {
   const found = collect(sse(
     done(0, { type: "web_search_call", action: { sources: [{ url: "https://a.example" }, "https://b.example", "ftp://x"] } }),
-    done(1, message("Answer.", ["https://c.example", "https://a.example?utm_source=openai"])),
+    done(1, message("Answer ([a](https://a.example?utm_source=openai)).", ["https://c.example", "https://a.example?utm_source=openai"])),
   ));
   expect(found).toEqual({
-    answer: "Answer.",
+    answer: "Answer ([a](https://a.example)).",
     sources: ["https://c.example", "https://a.example", "https://b.example"],
     searched: true,
   });
-  expect(render(found)).toBe("Answer.\n\nSources:\n  https://c.example\n  https://a.example\n  https://b.example");
+  expect(render(found)).toBe("Answer ([a](https://a.example)).\n\nSources:\n  https://c.example\n  https://a.example\n  https://b.example");
 });
 
 test("web without a search call or answer reports that nothing was searched", () => {
   expect(collect(sse({ type: "response.completed", response: { output: [] } })))
     .toEqual({ answer: "", sources: [], searched: false });
+});
+
+test("a failed response carries the provider's reason", () => {
+  const failed = { type: "response.failed", response: { error: { code: "server_error", message: "Overloaded." } } };
+  expect(collect(sse(failed))).toEqual({ answer: "", sources: [], searched: false, error: "Overloaded." });
+});
+
+test("web sends domain filters and effort only when asked", () => {
+  const options = { model: "m", domains: [], timeoutSeconds: 1 };
+  expect(body("q", options)).toMatchObject({ model: "m", tools: [{ type: "web_search" }] });
+  expect(body("q", options)).not.toHaveProperty("reasoning");
+  expect(body("q", { ...options, domains: ["bun.sh"], effort: "low" })).toMatchObject({
+    tools: [{ type: "web_search", filters: { allowed_domains: ["bun.sh"] } }],
+    reasoning: { effort: "low" },
+  });
+});
+
+test("error bodies are reduced to the provider's sentence", () => {
+  expect(errorText('{"detail":"GIF output is not enabled for this request."}'))
+    .toBe("GIF output is not enabled for this request.");
+  expect(errorText('{ "error": { "message": "Invalid domain \'x\'", "type": "invalid_request_error" } }'))
+    .toBe("Invalid domain 'x'");
+  expect(errorText(JSON.stringify({ error: { type: "usage_limit_reached", message: "Limit reached", resets_at: 0 } })))
+    .toBe(`Limit reached. Resets ${new Date(0).toLocaleString()}.`);
+  expect(errorText("<html>\n  Bad  gateway</html>")).toBe("<html> Bad gateway</html>");
 });
 
 test("image data is read from Images JSON and from a Responses stream", () => {

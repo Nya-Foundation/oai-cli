@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
-import { finalOutput, post } from "./codex.ts";
+import { DEFAULT_MODEL, finalOutput, post } from "./codex.ts";
 
 /** The endpoint picks size and quality itself: it ignores `size`, `quality` and other models. */
 const MODEL = "gpt-image-2";
@@ -12,7 +12,7 @@ const MIME: Record<string, string> = {
 
 export const MAX_REFERENCES = 5;
 
-export const IMAGE_HELP = `oai image <prompt> [--out PATH] [--from PATH ...] [--session NAME] [--transparent] [--timeout S]
+export const IMAGE_HELP = `oai image <prompt> [--out PATH] [--from PATH ...] [--session NAME] [--model M] [--transparent] [--timeout S]
 
 Writes one PNG and reports its real dimensions. --out must be a new .png path
 (default oai-<timestamp>.png); missing parents are created, nothing is overwritten.
@@ -29,7 +29,7 @@ Sessions
 sees every earlier image of that session, so "the same character, now ..." works
 without --from. A new NAME starts a new conversation.
 - One call can ask for several images; they are saved as PATH-1.png, PATH-2.png, ...
-- A chat model (--model, default gpt-6.1-sol) rewrites the prompt before drawing.
+- A chat model (--model, default ${DEFAULT_MODEL}) rewrites the prompt before drawing.
   That helps consistency but the prompt is no longer sent unchanged: state what
   must stay the same, and use a call without --session for exact prompt control.
 - Start with a plain reference image of the subject (full body, plain background),
