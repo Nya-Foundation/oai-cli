@@ -4,7 +4,7 @@ const BASE_URL = "https://chatgpt.com/backend-api";
 const AUTH_CLAIM = "https://api.openai.com/auth";
 
 /** Answers web searches and drives image sessions. */
-export const DEFAULT_MODEL = "gpt-6.2-sol";
+export const DEFAULT_MODEL = "gpt-6.3-astra";
 
 export function accountId(token: string): string | undefined {
   try {

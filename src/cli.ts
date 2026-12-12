@@ -21,7 +21,7 @@ const USAGE = `oai <command> [options]
 
   web <query>       one web search, answered with its sources
       --domain D    search only this site, such as bun.sh; repeat for several
-      --effort E    low, medium or high: how long the model searches and reasons
+      --effort E    low, medium, high, xhigh or max: how long the model searches and reasons
       --model M     search model (default ${DEFAULT_MODEL})
       --json        print {answer, sources} as JSON
       --timeout S   total request limit in seconds (default 300)

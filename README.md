@@ -37,8 +37,8 @@ first, then other pages the search consulted.
 | Option | Effect |
 | --- | --- |
 | `--domain D` | Search only this site. Give a bare host such as `bun.sh`; repeat for several. |
-| `--effort E` | How long the model searches and reasons: `low` is fastest, `high` searches further. |
-| `--model M` | Search model. Default `gpt-6.2-sol`. |
+| `--effort E` | How long the model searches and reasons: `low`, `medium`, `high`, `xhigh` or `max`. `low` is fastest; higher levels search further. |
+| `--model M` | Search model. Default `gpt-6.3-astra`. |
 | `--json` | Print `{answer, sources}` as JSON. |
 | `--timeout S` | Request limit in seconds. Default 300. |
 
@@ -74,7 +74,7 @@ oai image --session fox 'A small fox mascot with a blue scarf, full body, white 
 oai image --session fox 'The same fox holding a red umbrella in the rain.' --out rain.png
 ```
 
-- A chat model (`--model`, default `gpt-6.2-sol`) rewrites the prompt before
+- A chat model (`--model`, default `gpt-6.3-astra`) rewrites the prompt before
   drawing, so state what must stay the same. Use a call without `--session` for
   exact prompt control.
 - One call can return several images, saved as `out-1.png`, `out-2.png`, ...
