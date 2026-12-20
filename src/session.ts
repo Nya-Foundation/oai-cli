@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { finalOutput, post, upload } from "./codex.ts";
-import { checkRequest, collectImages, readReference, savePng, type ImageRequest } from "./image.ts";
+import { checkRequest, collectImages, isGif, readReference, saveImage, type ImageRequest } from "./image.ts";
 
 const DIRECTORY = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "oai-cli", "sessions");
 const INSTRUCTIONS = "You make images with the image generation tool. Produce exactly the images the user asks for,"
@@ -38,7 +38,11 @@ export function outputPaths(out: string, count: number, taken: (path: string) =>
  */
 export async function sessionImage(name: string, model: string, request: ImageRequest): Promise<string> {
   if (!/^[\w.-]+$/u.test(name)) throw new Error("image failed: a session name uses letters, digits, dot, dash or underscore.");
-  checkRequest(request.out, request.from);
+  if (isGif(request.out) || request.frames !== undefined || request.frameMs !== undefined) {
+    throw new Error("image failed: --session makes PNGs only; the backend refuses GIF output in a session."
+      + " Drop --session and pass the session's saved PNG with --from to animate it.");
+  }
+  checkRequest(request);
   const file = join(DIRECTORY, `${name}.json`);
   const history = await readFile(file, "utf8").then(text => JSON.parse(text) as Message[], () => []);
 
@@ -66,7 +70,7 @@ export async function sessionImage(name: string, model: string, request: ImageRe
   const lines: string[] = [];
   const made: Message = { role: "user", content: [{ type: "input_text", text: `The images you just made, in order: ${paths.map(path => basename(path)).join(", ")}.` }] };
   for (const [index, data] of images.entries()) {
-    const saved = await savePng(paths[index]!, data);
+    const saved = await saveImage(paths[index]!, data);
     lines.push(saved.line);
     made.content.push({ type: "input_image", file_id: await upload("image", basename(paths[index]!), saved.bytes, request.timeoutSeconds) });
   }
