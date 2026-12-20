@@ -5,19 +5,31 @@ import { DEFAULT_MODEL, finalOutput, post } from "./codex.ts";
 
 /** The endpoint picks size and quality itself: it ignores `size`, `quality` and other models. */
 const MODEL = "gpt-image-2";
-const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const OUTPUTS: Record<string, { name: string; signature: Buffer; size: (bytes: Buffer) => [number, number] }> = {
+  ".png": { name: "PNG", signature: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    size: bytes => [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] },
+  ".gif": { name: "GIF", signature: Buffer.from("GIF8"), size: bytes => [bytes.readUInt16LE(6), bytes.readUInt16LE(8)] },
+};
 const MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
 };
 
 export const MAX_REFERENCES = 5;
+export const FRAMES = { min: 2, max: 16 };
+export const FRAME_MS = { min: 20, max: 2000 };
 
-export const IMAGE_HELP = `oai image <prompt> [--out PATH] [--from PATH ...] [--session NAME] [--model M] [--transparent] [--timeout S]
+export const IMAGE_HELP = `oai image <prompt> [--out PATH] [--from PATH ...] [--frames N] [--frame-ms MS] [--session NAME] [--model M] [--transparent] [--timeout S]
 
-Writes one PNG and reports its real dimensions. --out must be a new .png path
-(default oai-<timestamp>.png); missing parents are created, nothing is overwritten.
-The prompt is sent unchanged. Pipe it on stdin when it spans several lines.
+Writes one PNG or GIF and reports its real dimensions. --out must be a new .png or
+.gif path (default oai-<timestamp>.png); missing parents are created, nothing is
+overwritten. The prompt is sent unchanged. Pipe it on stdin when it spans several lines.
 --transparent asks for a transparent background.
+
+Animated GIF
+A .gif --out makes a looping animated GIF; describe the motion in the prompt.
+--frames N (${FRAMES.min}-${FRAMES.max}, default 9) and --frame-ms MS (${FRAME_MS.min}-${FRAME_MS.max}, default 200) set its
+length and speed, and alone make the default --out a .gif. References work as
+for a PNG, but must be still images. Not available with --session.
 
 References
 Repeat --from for up to ${MAX_REFERENCES} reference images (${Object.keys(MIME).map(ext => ext.slice(1)).join(", ")}). Inputs are numbered
@@ -29,6 +41,8 @@ Sessions
 sees every earlier image of that session, so "the same character, now ..." works
 without --from. A new NAME starts a new conversation.
 - One call can ask for several images; they are saved as PATH-1.png, PATH-2.png, ...
+- Sessions make PNGs only. For a GIF of a session's character, pass its saved PNG
+  to a call without --session using --from.
 - A chat model (--model, default ${DEFAULT_MODEL}) rewrites the prompt before drawing.
   That helps consistency but the prompt is no longer sent unchanged: state what
   must stay the same, and use a call without --session for exact prompt control.
@@ -81,8 +95,13 @@ export interface ImageRequest {
   /** Reference images; the prompt refers to them as Image 1, Image 2, ... in this order. */
   from: string[];
   transparent: boolean;
+  /** GIF frame count and per-frame duration; only for a .gif `out`. */
+  frames?: number;
+  frameMs?: number;
   timeoutSeconds: number;
 }
+
+export const isGif = (out: string): boolean => extname(out).toLowerCase() === ".gif";
 
 export async function readReference(path: string): Promise<{ mime: string; bytes: Buffer }> {
   const mime = MIME[extname(path).toLowerCase()];
@@ -92,25 +111,43 @@ export async function readReference(path: string): Promise<{ mime: string; bytes
   return { mime, bytes };
 }
 
-/** Rejects a request before it is paid for: bad extension, existing output, too many references. */
-export function checkRequest(out: string, from: string[]): void {
-  if (extname(out).toLowerCase() !== ".png") throw new Error("image failed: --out needs a .png extension.");
+function checkRange(flag: string, value: number | undefined, { min, max }: { min: number; max: number }): void {
+  if (value !== undefined && !(Number.isInteger(value) && value >= min && value <= max)) {
+    throw new Error(`image failed: ${flag} needs a whole number from ${min} to ${max}.`);
+  }
+}
+
+/** Rejects a request before it is paid for: bad extension or GIF settings, existing output, too many references. */
+export function checkRequest({ out, from, frames, frameMs }: ImageRequest): void {
+  if (!OUTPUTS[extname(out).toLowerCase()]) throw new Error("image failed: --out needs a .png or .gif extension.");
+  if (!isGif(out) && (frames !== undefined || frameMs !== undefined)) {
+    throw new Error("image failed: --frames and --frame-ms make a GIF; give --out a .gif extension.");
+  }
+  checkRange("--frames", frames, FRAMES);
+  checkRange("--frame-ms", frameMs, FRAME_MS);
   if (existsSync(out)) throw new Error(`image failed: ${out} already exists.`);
   if (from.length > MAX_REFERENCES) throw new Error(`image failed: --from accepts up to ${MAX_REFERENCES} images.`);
 }
 
-/** Validate and write one base64 PNG without overwriting; returns the line shown to the user. */
-export async function savePng(out: string, data: string): Promise<{ bytes: Buffer; line: string }> {
-  const bytes = Buffer.from(data, "base64");
-  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
-    throw new Error("image failed: the provider returned invalid PNG data.");
+/** Width and height of image bytes in the format `out` names; throws when the data is not that format. */
+export function imageSize(out: string, bytes: Buffer): [number, number] {
+  const format = OUTPUTS[extname(out).toLowerCase()]!;
+  if (bytes.length < 24 || !bytes.subarray(0, format.signature.length).equals(format.signature)) {
+    throw new Error(`image failed: the provider returned invalid ${format.name} data.`);
   }
-  await mkdir(dirname(resolve(out)), { recursive: true });
-  await writeFile(out, bytes, { flag: "wx" });
-  return { bytes, line: `Wrote ${out}, ${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}, ${bytes.byteLength} bytes.` };
+  return format.size(bytes);
 }
 
-/** Every base64 PNG in the Codex Images JSON, or in a Responses stream, in output order. */
+/** Validate and write one base64 image without overwriting; returns the line shown to the user. */
+export async function saveImage(out: string, data: string): Promise<{ bytes: Buffer; line: string }> {
+  const bytes = Buffer.from(data, "base64");
+  const [width, height] = imageSize(out, bytes);
+  await mkdir(dirname(resolve(out)), { recursive: true });
+  await writeFile(out, bytes, { flag: "wx" });
+  return { bytes, line: `Wrote ${out}, ${width}x${height}, ${bytes.byteLength} bytes.` };
+}
+
+/** Every base64 image in the Codex Images JSON, or in a Responses stream, in output order. */
 export function collectImages(payload: string): string[] {
   const found: string[] = [];
   let output: unknown[] = [];
@@ -128,9 +165,9 @@ export function collectImages(payload: string): string[] {
   return found;
 }
 
-/** Generate, or edit when references are given, and save one PNG. Never overwrites. */
+/** Generate, or edit when references are given, and save one PNG or GIF. Never overwrites. */
 export async function generateImage(request: ImageRequest): Promise<string> {
-  checkRequest(request.out, request.from);
+  checkRequest(request);
   const images = await Promise.all(request.from.map(async path => {
     const { mime, bytes } = await readReference(path);
     return { image_url: `data:${mime};base64,${bytes.toString("base64")}` };
@@ -141,7 +178,9 @@ export async function generateImage(request: ImageRequest): Promise<string> {
     background: request.transparent ? "transparent" : "auto",
     quality: "auto",
     ...(images.length ? { images } : {}),
+    ...(isGif(request.out)
+      ? { output_format: "gif", frame_count: request.frames, frame_duration_ms: request.frameMs } : {}),
   }, request.timeoutSeconds, "application/json"));
   if (!data) throw new Error("image failed: the provider returned no image.");
-  return (await savePng(request.out, data)).line;
+  return (await saveImage(request.out, data)).line;
 }

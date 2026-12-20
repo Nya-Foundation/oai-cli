@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { accountId, errorText, finalOutput } from "../src/codex.ts";
-import { collectImages } from "../src/image.ts";
+import { checkRequest, collectImages, imageSize, type ImageRequest } from "../src/image.ts";
 import { outputPaths } from "../src/session.ts";
 import { body, collect, render } from "../src/web.ts";
 
@@ -89,4 +89,22 @@ test("the account id comes from the token's auth claim", () => {
     .toString("base64url");
   expect(accountId(`h.${payload}.s`)).toBe("acct");
   expect(accountId("opaque")).toBeUndefined();
+});
+
+test("GIF settings are checked before a request is sent", () => {
+  const request: ImageRequest = { prompt: "p", out: "/nonexistent/a.gif", from: [], transparent: false, timeoutSeconds: 1 };
+  expect(() => checkRequest({ ...request, frames: 16, frameMs: 20 })).not.toThrow();
+  expect(() => checkRequest({ ...request, out: "/nonexistent/a.png", frames: 4 })).toThrow("give --out a .gif extension");
+  expect(() => checkRequest({ ...request, frames: 17 })).toThrow("--frames needs a whole number from 2 to 16");
+  expect(() => checkRequest({ ...request, frameMs: 1.5 })).toThrow("--frame-ms needs a whole number from 20 to 2000");
+  expect(() => checkRequest({ ...request, out: "/nonexistent/a.jpg" })).toThrow("a .png or .gif extension");
+});
+
+test("saved images must match the output's format", () => {
+  const gif = Buffer.alloc(24);
+  gif.write("GIF89a");
+  gif.writeUInt16LE(440, 6);
+  gif.writeUInt16LE(220, 8);
+  expect(imageSize("a.gif", gif)).toEqual([440, 220]);
+  expect(() => imageSize("a.png", gif)).toThrow("invalid PNG data");
 });

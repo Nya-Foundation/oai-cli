@@ -48,9 +48,11 @@ first, then other pages the search consulted.
 oai image 'A coastal town at dusk, wide landscape, no text.' --out coast.png
 oai image 'Image 1: edit target. Image 2: style reference. Recolor Image 1 like Image 2.' \
   --from draft.png --from style.jpg --out revised.png
+oai image 'A small orange cat flicking its tail, flat vector, loop.' --out cat.gif --frames 6 --frame-ms 120
 ```
 
-Writes one PNG and reports its real dimensions. The output path is checked
+Writes one PNG, or a looping animated GIF when `--out` ends in `.gif`, and
+reports its real dimensions. The output path is checked
 before a generation is spent, and an existing file is never overwritten.
 
 The endpoint picks size and quality itself, so ask for the aspect ratio in the
@@ -58,8 +60,10 @@ prompt. `oai image --help` includes a prompting guide.
 
 | Option | Effect |
 | --- | --- |
-| `--out PATH` | New `.png` path. Default `oai-<timestamp>.png`. |
-| `--from PATH` | Reference image (png, jpg, webp or gif), up to five. The prompt refers to them as Image 1, Image 2, ... in flag order. |
+| `--out PATH` | New `.png` or `.gif` path. Default `oai-<timestamp>.png`, or `.gif` when a frame option is given. |
+| `--from PATH` | Reference image (png, jpg, webp or a still gif), up to five. The prompt refers to them as Image 1, Image 2, ... in flag order. |
+| `--frames N` | GIF frame count, 2 to 16. Default 9. |
+| `--frame-ms MS` | GIF frame duration in milliseconds, 20 to 2000. Default 200. |
 | `--session NAME` | Continue a named conversation; see below. |
 | `--transparent` | Ask for a transparent background. |
 | `--timeout S` | Request limit in seconds. Default 300. |
@@ -78,6 +82,8 @@ oai image --session fox 'The same fox holding a red umbrella in the rain.' --out
   drawing, so state what must stay the same. Use a call without `--session` for
   exact prompt control.
 - One call can return several images, saved as `out-1.png`, `out-2.png`, ...
+- Sessions make PNGs only; the backend refuses GIF output there. To animate a
+  session's character, pass its saved PNG to a call without `--session`.
 - The transcript is `~/.config/oai-cli/sessions/NAME.json`. Delete it to end
   the session.
 - Images are uploaded to the account's file store and cited by id in later

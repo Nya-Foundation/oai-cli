@@ -26,9 +26,11 @@ const USAGE = `oai <command> [options]
       --json        print {answer, sources} as JSON
       --timeout S   total request limit in seconds (default 300)
 
-  image <prompt>    generate a PNG, or edit from reference images; ask for aspect ratio in the prompt
-      --out PATH    new .png path (default oai-<timestamp>.png); never overwrites
+  image <prompt>    generate a PNG or animated GIF, or edit from reference images; ask for aspect ratio in the prompt
+      --out PATH    new .png or .gif path (default oai-<timestamp>.png); never overwrites
       --from PATH   reference image, up to 5; the prompt names them Image 1, Image 2, ...
+      --frames N    GIF frame count, 2-16 (default 9); makes the default --out a .gif
+      --frame-ms MS GIF frame duration in milliseconds, 20-2000 (default 200)
       --session N   continue conversation N: the model sees its earlier images, for consistent
                     characters; it rewrites the prompt and can return several images
       --transparent transparent background
@@ -57,6 +59,8 @@ async function main(): Promise<void> {
       out: { type: "string", short: "o" },
       from: { type: "string", short: "f", multiple: true, default: [] },
       session: { type: "string" },
+      frames: { type: "string" },
+      "frame-ms": { type: "string" },
       transparent: { type: "boolean", default: false },
     },
   });
@@ -84,11 +88,15 @@ async function main(): Promise<void> {
     return;
   }
   const stamp = new Date().toISOString().replace(/\D/gu, "").slice(0, 14);
+  const frames = values.frames === undefined ? undefined : Number(values.frames);
+  const frameMs = values["frame-ms"] === undefined ? undefined : Number(values["frame-ms"]);
   const request = {
     prompt: text,
-    out: values.out ?? `oai-${stamp}.png`,
+    out: values.out ?? `oai-${stamp}.${(frames ?? frameMs) === undefined ? "png" : "gif"}`,
     from: values.from,
     transparent: values.transparent,
+    frames,
+    frameMs,
     timeoutSeconds,
   };
   console.log(values.session === undefined ? await generateImage(request)
